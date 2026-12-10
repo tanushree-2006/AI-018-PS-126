@@ -16,8 +16,10 @@ AI-018-PS-126/
 │   ├── visits.py       # BR-04 & BR-05: Day 0 calendar, windows, LTFU
 │   ├── deviations.py   # BR-06: PI ack & site FOR_AUDIT / CAPA
 │   ├── withdrawals.py  # BR-07: Early termination & slot retention
-│   ├── payments.py     # BR-08..BR-11: Reimbursements, site fees, queries, TDS
+│   ├── queries.py      # BR-10: Query ageing, deductions & withholding
+│   ├── payments.py     # BR-08, BR-09, BR-11: Reimbursements, site fees, TDS
 │   ├── reports.py      # CSV report exporters
+│   ├── dashboard.py    # Local web dashboard (--serve)
 │   └── main.py         # BR-12 TrialEngine orchestrator & CLI
 └── tests/              # pytest suite mapped to BR-01..BR-12
 ```
@@ -29,9 +31,10 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### Run CLI Demo
+### Run CLI Demo & Web Dashboard
 ```bash
 python -m src.main --protocol data/protocol.json --sites data/sites.csv --subjects data/subjects.csv --events data/events.json --out outputs
+python -m src.main --serve --port 8080
 ```
 
 ### Run Test Suite
