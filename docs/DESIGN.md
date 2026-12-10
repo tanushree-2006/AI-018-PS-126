@@ -106,7 +106,7 @@ stateDiagram-v2
 | **BR-07** | Withdrawal retains data & slot; 14d ET visit | `src/withdrawals.py` | `test_br07_*` |
 | **BR-08** | Visit bands + ₹10/km (max ₹800), ET next-visit amount | `src/payments.py` | `test_br08_*` |
 | **BR-09** | Screening/visit fees, 80% OOW, 10% holdback, SF cap | `src/payments.py` | `test_br08_*`, `test_br09_*` |
-| **BR-10** | 15d query SLA, ₹500 overdue deduction, ≥20 withhold / <10 release | `src/payments.py` | `test_br10_*` |
+| **BR-10** | 15d query SLA, ₹500 overdue deduction, ≥20 withhold / <10 release | `src/queries.py` | `test_br10_*`, `test_query_*` |
 | **BR-11** | Monthly cycles, SDV roll-forward, 10% TDS, ₹50,000 FY flag | `src/payments.py` | `test_br11_*` |
 | **BR-12** | Chronological event dispatch in strict rule precedence | `src/main.py` | `test_br12_*` |
 
@@ -114,4 +114,4 @@ stateDiagram-v2
 
 ## 5. Module Ownership (2-Member Split)
 - **Sri Hari (2463060)**: `models.py`, `loaders.py`, `screening.py`, `randomisation.py`, `visits.py` (`BR-01`–`BR-05`)
-- **Tanushree R (2463062)**: `deviations.py`, `withdrawals.py`, `payments.py`, `reports.py`, `main.py` (`BR-06`–`BR-12`)
+- **Tanushree R (2463062)**: `deviations.py`, `withdrawals.py`, `queries.py`, `payments.py`, `reports.py`, `main.py` (`BR-06`–`BR-12`)
