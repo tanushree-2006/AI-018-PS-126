@@ -1,118 +1,193 @@
+"""Subject reimbursements, site payments, query ageing, and monthly cycles (BR-08..BR-11)."""
 
-"""Calculate subject and site payments."""
+from __future__ import annotations
 
+import calendar
 from datetime import date
-from .models import Visit
+from typing import Dict, List, Tuple
+
+from .models import (
+    Protocol,
+    Query,
+    Site,
+    SitePaymentStatement,
+    Subject,
+    SubjectPaymentLine,
+    SubjectStatus,
+    VisitStatus,
+)
+from .queries import evaluate_site_queries
+
+ELIGIBLE_PAID_VISIT_STATUSES = (
+    VisitStatus.IN_WINDOW,
+    VisitStatus.OUT_OF_WINDOW,
+    VisitStatus.EARLY_TERMINATION,
+)
 
 
-def subject_visit_payment(visit: Visit, protocol: dict) -> float:
-    if visit.visit_status not in ("IN_WINDOW", "OUT_OF_WINDOW"):
-        return 0.0
-    day = int(visit.visit_name.replace("Day ", "").replace("EOS", "168"))
-    rules = protocol["payment_rules"]
-    if day in (7, 14, 28):
-        return float(rules["subject_visit_7_28"])
-    if day in (56, 84, 168):
-        if day == 168:
-            return float(rules["subject_eos"])
-        return float(rules["subject_visit_56_168"])
-    return 0.0
+def cycle_end_date(cycle: str) -> date:
+    """Return the last calendar day for a 'YYYY-MM' cycle string."""
+    year_s, month_s = cycle.split("-", 1)
+    year, month = int(year_s), int(month_s)
+    last_day = calendar.monthrange(year, month)[1]
+    return date(year, month, last_day)
 
 
-def travel_reimbursement(distance_km: float, protocol: dict) -> float:
-    rules = protocol["payment_rules"]
-    amount = distance_km * rules["travel_per_km"]
-    return min(amount, rules["travel_max_per_visit"])
+def financial_year_key(d: date) -> str:
+    """Return Indian Financial Year label (e.g. 'FY2026-27' for Apr 2026..Mar 2027)."""
+    start_year = d.year if d.month >= 4 else d.year - 1
+    return f"FY{start_year}-{str(start_year + 1)[-2:]}"
 
 
-def calculate_subject_payment(visit: Visit, protocol: dict) -> float:
-    base = subject_visit_payment(visit, protocol)
-    if base == 0:
-        return 0.0
-    return base + travel_reimbursement(visit.distance_km, protocol)
+def calculate_travel_reimbursement(distance_km: float, protocol: Protocol) -> float:
+    """Calculate one-way travel reimbursement at ₹10/km capped at ₹800/visit (BR-08)."""
+    raw = max(0.0, distance_km) * protocol.travel_rate_per_km
+    return round(min(raw, protocol.travel_cap_per_visit), 2)
 
 
-def calculate_site_visit_payment(visit: Visit, protocol: dict) -> float:
-    if not visit.sdv_verified or visit.visit_status == "MISSED":
-        return 0.0
-    rules = protocol["payment_rules"]
-    if visit.visit_name == "EOS":
-        amount = rules["site_eos"]
-    elif visit.visit_name.startswith("Day"):
-        amount = rules["site_follow_up"]
-    else:
-        return 0.0
-    if visit.visit_status == "OUT_OF_WINDOW":
-        amount *= 0.80
-    return float(amount)
+def process_subject_payments(
+    cycle: str,
+    subjects: Dict[str, Subject],
+    protocol: Protocol,
+    fy_totals: Dict[Tuple[str, str], float],
+) -> List[SubjectPaymentLine]:
+    """Calculate subject reimbursements for SDV-verified completed visits in `cycle` (BR-08, BR-11)."""
+    end_dt = cycle_end_date(cycle)
+    lines: List[SubjectPaymentLine] = []
+
+    for subject in subjects.values():
+        travel_amt = calculate_travel_reimbursement(subject.distance_km, protocol)
+        for visit in subject.visits:
+            if (
+                visit.status not in ELIGIBLE_PAID_VISIT_STATUSES
+                or visit.actual_date is None
+                or visit.actual_date > end_dt
+                or not visit.sdv_verified
+                or visit.subject_paid_cycle is not None
+            ):
+                continue
+
+            visit_amt = round(visit.subject_reimbursement, 2)
+            total_amt = round(visit_amt + travel_amt, 2)
+            fy = financial_year_key(visit.actual_date)
+            key = (subject.subject_id, fy)
+            fy_totals[key] = round(fy_totals.get(key, 0.0) + total_amt, 2)
+            flagged = fy_totals[key] > protocol.subject_fy_flag_threshold
+
+            visit.subject_paid_cycle = cycle
+            lines.append(
+                SubjectPaymentLine(
+                    cycle=cycle,
+                    subject_id=subject.subject_id,
+                    site_id=subject.site_id,
+                    visit_code=visit.visit_code,
+                    visit_date=visit.actual_date,
+                    visit_amount=visit_amt,
+                    travel_amount=travel_amt,
+                    total_amount=total_amt,
+                    fy_cumulative=fy_totals[key],
+                    fy_threshold_flagged=flagged,
+                )
+            )
+    return lines
 
 
-def apply_tds(amount: float, protocol: dict) -> float:
-    percent = protocol["payment_rules"]["site_tds_percent"]
-    return round(amount * (1 - percent / 100), 2)
+def process_site_payments(
+    cycle: str,
+    sites: Dict[str, Site],
+    subjects: Dict[str, Subject],
+    queries: List[Query],
+    protocol: Protocol,
+    paid_screen_subjects: set[str],
+) -> List[SitePaymentStatement]:
+    """Calculate monthly site payment statements with SDV, holdback, queries, and TDS (BR-09..BR-11)."""
+    end_dt = cycle_end_date(cycle)
+    statements: List[SitePaymentStatement] = []
 
+    for site in sites.values():
+        site_subjects = [s for s in subjects.values() if s.site_id == site.site_id]
+        gross_visits = 0.0
+        paid_keys: List[str] = []
+        rolled_keys: List[str] = []
 
-def subject_tax_free_status(financial_year_total: float, protocol: dict) -> dict:
-    limit = protocol["payment_rules"]["subject_annual_tax_free_limit"]
-    return {
-        "annual_total": financial_year_total,
-        "tax_free_limit": limit,
-        "requires_flag": financial_year_total > limit,
-    }
+        for subj in site_subjects:
+            for visit in subj.visits:
+                if (
+                    visit.status not in ELIGIBLE_PAID_VISIT_STATUSES
+                    or visit.actual_date is None
+                    or visit.actual_date > end_dt
+                    or visit.site_paid_cycle is not None
+                ):
+                    continue
+                vkey = f"{subj.subject_id}:{visit.visit_code}"
+                if not visit.sdv_verified:
+                    rolled_keys.append(vkey)
+                    continue
+                ratio = (
+                    protocol.site_oow_payment_ratio
+                    if visit.status == VisitStatus.OUT_OF_WINDOW
+                    else 1.0
+                )
+                gross_visits += visit.site_fee * ratio
+                paid_keys.append(vkey)
 
+        screening_fees = 0.0
+        newly_paid_screens: List[str] = []
+        for subj in site_subjects:
+            if subj.subject_id in paid_screen_subjects or not subj.screenings:
+                continue
+            first_screen = subj.screenings[0]
+            if first_screen.screen_date > end_dt:
+                continue
+            if subj.status == SubjectStatus.SCREEN_FAILED:
+                if site.screen_failure_paid_count >= protocol.site_screen_failure_limit_per_site:
+                    continue
+                site.screen_failure_paid_count += 1
+            screening_fees += protocol.site_screening_fee
+            newly_paid_screens.append(subj.subject_id)
 
-def early_termination_payment(next_visit_name: str, protocol: dict) -> float:
-    synthetic = Visit("SUB-X", next_visit_name, date.today(),
-                      date.today(), "IN_WINDOW", True, 0)
-    return subject_visit_payment(synthetic, protocol)
+        gross_visits = round(gross_visits, 2)
+        screening_fees = round(screening_fees, 2)
+        gross_total = round(gross_visits + screening_fees, 2)
 
+        holdback_ratio = 0.0 if site.holdback_released else protocol.site_holdback_ratio
+        holdback_amt = round(gross_total * holdback_ratio, 2)
+        query_deductions, withheld, withhold_reason = evaluate_site_queries(
+            cycle, site, queries, protocol, end_dt
+        )
 
-def holdback_amount(amount: float, unresolved_queries: int,
-                    database_locked: bool, protocol: dict) -> tuple[float, float]:
-    if database_locked or unresolved_queries > 0:
-        return amount, 0.0
-    percent = protocol["payment_rules"]["holdback_percent"] / 100
-    held = round(amount * percent, 2)
-    return round(amount - held, 2), held
+        if withheld:
+            net_before_tds = 0.0
+            tds_amt = 0.0
+            net_payable = 0.0
+        else:
+            for subj in site_subjects:
+                for visit in subj.visits:
+                    vkey = f"{subj.subject_id}:{visit.visit_code}"
+                    if vkey in paid_keys:
+                        visit.site_paid_cycle = cycle
+            paid_screen_subjects.update(newly_paid_screens)
 
+            net_before_tds = max(0.0, round(gross_total - holdback_amt - query_deductions, 2))
+            tds_amt = round(net_before_tds * protocol.site_tds_ratio, 2)
+            net_payable = round(net_before_tds - tds_amt, 2)
 
-def monthly_verified_total(visits: list[Visit], month: int, year: int,
-                           protocol: dict) -> float:
-    total = 0.0
-    for visit in visits:
-        if (visit.actual_date and visit.actual_date.year == year
-                and visit.actual_date.month == month and visit.sdv_verified):
-            total += calculate_subject_payment(visit, protocol)
-    return total
-
-
-def verify_payment(payment_records: list, visit: Visit,
-                   protocol: dict) -> dict:
-    payment_id = f"{visit.participant_id}-{visit.visit_name}"
-
-    for record in payment_records:
-        if record["payment_id"] == payment_id:
-            return {"success": False, "message": "DUPLICATE_PAYMENT"}
-
-    amount = calculate_subject_payment(visit, protocol)
-    if amount <= 0:
-        return {
-            "success": False,
-            "message": "INVALID_OR_INELIGIBLE_PAYMENT"
-        }
-
-    payment = {
-        "payment_id": payment_id,
-        "participant_id": visit.participant_id,
-        "visit_name": visit.visit_name,
-        "amount": amount,
-        "status": "VERIFIED",
-        "payment_date": date.today()
-    }
-    payment_records.append(payment)
-
-    return {
-        "success": True,
-        "message": "PAYMENT_VERIFIED",
-        "payment": payment
-    }
+        statements.append(
+            SitePaymentStatement(
+                cycle=cycle,
+                site_id=site.site_id,
+                gross_visit_fees=gross_visits,
+                screening_fees=screening_fees,
+                gross_total=gross_total,
+                holdback_amount=holdback_amt,
+                query_deductions=query_deductions,
+                net_before_tds=net_before_tds,
+                tds_amount=tds_amt,
+                net_payable=net_payable,
+                withheld=withheld,
+                withhold_reason=withhold_reason,
+                paid_visit_keys=paid_keys,
+                rolled_forward_visit_keys=rolled_keys,
+            )
+        )
+    return statements
