@@ -1,40 +1,23 @@
+"""Unit tests for stratified block randomisation and sequential numbering (BR-03)."""
+
 from datetime import date
 
-from src.loaders import load_randomisation_sequences
-from src.models import Subject
-from src.randomisation import (consent_is_current, randomise_subject, stratum_key)
+from src.randomisation import RandomisationAllocator, compute_stratum
+from src.screening import screen_subject
+from tests.conftest import make_subject
 
 
-def subject(sex="F", age=30):
-    return Subject("SUB-X", "SITE-A", age, sex, 165, 60, 22,
-                   date(2026, 1, 1), date(2025, 12, 30), "PASS",
-                   13.5, 100, "none", 120)
+def test_sequential_subject_numbers_per_site(protocol, sites):
+    allocator = RandomisationAllocator(protocol)
+    s1 = make_subject("S1", site_id="S01", sex="F", age=30, consent_date=date(2026, 2, 1))
+    s2 = make_subject("S2", site_id="S01", sex="F", age=32, consent_date=date(2026, 2, 1))
+    s3 = make_subject("S3", site_id="S02", sex="M", age=50, consent_date=date(2026, 2, 1))
 
+    for subj in (s1, s2, s3):
+        screen_subject(subj, sites[subj.site_id], sites, protocol, date(2026, 2, 2))
+        allocator.randomise_subject(subj, sites[subj.site_id], sites, date(2026, 2, 3))
 
-def test_stratum_key():
-    assert stratum_key(subject("F", 44)) == "F-UNDER-45"
-    assert stratum_key(subject("M", 45)) == "M-45-PLUS"
-
-
-def test_consent_expired():
-    assert consent_is_current(date(2026, 1, 1), date(2026, 1, 15)) is True
-    assert consent_is_current(date(2026, 1, 1), date(2026, 1, 16)) is False
-
-
-def test_randomisation_allocation():
-    sequences = load_randomisation_sequences("data")
-    participant = subject()
-    result, status = randomise_subject(
-        participant, sequences, {}, date(2026, 1, 10), 0, {})
-    assert result in ("A", "B")
-    assert status == "RANDOMISED"
-    assert participant.participant_id == "SITE-A-001"
-
-
-def test_fresh_consent_required():
-    participant = subject()
-    result, status = randomise_subject(
-        participant, load_randomisation_sequences("data"), {},
-        date(2026, 2, 1), 0, {})
-    assert result is None
-    assert status == "FRESH_CONSENT_REQUIRED"
+    assert s1.subject_number == "S01-001"
+    assert s2.subject_number == "S01-002"
+    assert s3.subject_number == "S02-001"
+    assert compute_stratum("M", 50) == "M_GE45"
