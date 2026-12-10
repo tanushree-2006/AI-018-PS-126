@@ -1,64 +1,81 @@
+"""Protocol deviation tracking, PI acknowledgement, and site audit/CAPA rules (BR-06)."""
 
-"""Track minor and major clinical trial deviations."""
+from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
+from typing import Dict
 
-
-def add_deviation(subject_deviations: dict, deviation_type: str) -> dict:
-    if deviation_type not in ("MINOR", "MAJOR"):
-        raise ValueError("deviation_type must be MINOR or MAJOR")
-
-    subject_deviations[deviation_type] = (
-        subject_deviations.get(deviation_type, 0) + 1
-    )
-
-    return subject_deviations
-
-
-def record_deviation(deviations: list, subject_id: str,
-                     deviation_type: str, description: str,
-                     deviation_date: date) -> dict:
-    """Create a detailed deviation record."""
-
-    if deviation_type not in ("MINOR", "MAJOR"):
-        raise ValueError("Invalid deviation type")
-
-    if not description.strip():
-        raise ValueError("Description cannot be empty")
-
-    deviation = {
-        "deviation_id": f"DEV-{len(deviations) + 1:03d}",
-        "subject_id": subject_id,
-        "deviation_type": deviation_type,
-        "description": description.strip(),
-        "deviation_date": deviation_date,
-        "status": "OPEN",
-        "corrective_action": None
-    }
-
-    deviations.append(deviation)
-
-    return deviation
+from .models import (
+    Deviation,
+    DeviationSeverity,
+    Protocol,
+    RuleViolationError,
+    Site,
+    SiteStatus,
+    Subject,
+    VisitStatus,
+)
 
 
-def resolve_deviation(deviation: dict, corrective_action: str) -> bool:
-    """Resolve a deviation with a recorded corrective action."""
+def record_deviation(
+    subject: Subject,
+    site: Site,
+    all_subjects: Dict[str, Subject],
+    deviation: Deviation,
+    protocol: Protocol,
+) -> None:
+    """Record a deviation and enforce PI acknowledgement and site audit/CAPA thresholds (BR-06)."""
+    subject.deviations.append(deviation)
 
-    if not corrective_action.strip():
-        return False
+    if deviation.visit_code and deviation.severity == DeviationSeverity.MAJOR:
+        for visit in subject.visits:
+            if visit.visit_code == deviation.visit_code:
+                visit.has_major_deviation = True
+                break
 
-    deviation["corrective_action"] = corrective_action.strip()
-    deviation["status"] = "RESOLVED"
+    minor_count = sum(1 for d in subject.deviations if d.severity == DeviationSeverity.MINOR)
+    major_count = sum(1 for d in subject.deviations if d.severity == DeviationSeverity.MAJOR)
+    if (minor_count > 3 or major_count > 1) and not subject.pi_ack_required:
+        subject.pi_ack_required = True
+        subject.pi_ack_due_date = deviation.deviation_date + timedelta(days=10)
 
-    return True
+    site_subjects = [s for s in all_subjects.values() if s.site_id == site.site_id]
+    completed_visits = [
+        v
+        for s in site_subjects
+        for v in s.visits
+        if v.status in (VisitStatus.IN_WINDOW, VisitStatus.OUT_OF_WINDOW, VisitStatus.EARLY_TERMINATION)
+    ]
+    if completed_visits:
+        major_dev_visits = sum(1 for v in completed_visits if v.has_major_deviation)
+        if (major_dev_visits / len(completed_visits)) > 0.10:
+            site.status = SiteStatus.FOR_AUDIT
+            site.capa_required = True
+            site.audit_reason = (
+                f"Major deviation visits {major_dev_visits}/{len(completed_visits)} (>10%)"
+            )
 
 
-def needs_pi_acknowledgement(minor_count: int, major_count: int) -> bool:
-    return minor_count > 3 or major_count > 1
+def acknowledge_pi_deviations(subject: Subject, ack_date: date) -> bool:
+    """Mark PI acknowledgement as complete; returns True if within the 10-day deadline."""
+    if not subject.pi_ack_required:
+        return True
+    subject.pi_acknowledged = True
+    for dev in subject.deviations:
+        if dev.pi_acknowledged_date is None:
+            dev.pi_acknowledged_date = ack_date
+    if subject.pi_ack_due_date is None:
+        return True
+    return ack_date <= subject.pi_ack_due_date
 
 
-def site_needs_audit(major_deviations: int, total_visits: int) -> bool:
-    if total_visits == 0:
-        return False
-
-    return (major_deviations / total_visits) > 0.10
+def resolve_site_capa(site: Site, as_of: date) -> None:
+    """Resolve site CAPA and restore ACTIVE status if IRB is still valid."""
+    if site.status != SiteStatus.FOR_AUDIT:
+        raise RuleViolationError(f"Site '{site.site_id}' is not in FOR_AUDIT status")
+    site.capa_required = False
+    site.audit_reason = None
+    if site.irb_expiry_date < as_of:
+        site.status = SiteStatus.ON_HOLD
+    else:
+        site.status = SiteStatus.ACTIVE
