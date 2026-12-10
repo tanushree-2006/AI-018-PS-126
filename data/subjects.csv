@@ -1,0 +1,5 @@
+subject_id,site_id,sex,age,bmi,consent_date,distance_km,lab_values,conditions,last_other_trial_date
+SUBJ-001,S01,F,32,23.4,2026-02-01,25,hb=13.2;alt=24;creatinine=0.9,,
+SUBJ-002,S01,M,50,27.1,2026-02-02,120,hb=14.5;alt=31;creatinine=1.1,,
+SUBJ-003,S02,F,29,21.0,2026-02-03,15,hb=9.5;alt=22;creatinine=0.8,,
+SUBJ-004,S02,M,40,26.0,2026-02-04,40,hb=14.0;alt=30;creatinine=1.0,active_malignancy,

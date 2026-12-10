@@ -1,0 +1,14 @@
+[
+  {"event_type": "SCREEN", "event_date": "2026-02-02", "subject_id": "SUBJ-001"},
+  {"event_type": "RANDOMISE", "event_date": "2026-02-05", "subject_id": "SUBJ-001"},
+  {"event_type": "SCREEN", "event_date": "2026-02-03", "subject_id": "SUBJ-002"},
+  {"event_type": "RANDOMISE", "event_date": "2026-02-06", "subject_id": "SUBJ-002"},
+  {"event_type": "SCREEN", "event_date": "2026-02-04", "subject_id": "SUBJ-003"},
+  {"event_type": "SCREEN", "event_date": "2026-02-05", "subject_id": "SUBJ-004"},
+  {"event_type": "VISIT", "event_date": "2026-02-12", "subject_id": "SUBJ-001", "visit_code": "V1_D7", "sdv_verified": true},
+  {"event_type": "VISIT", "event_date": "2026-02-16", "subject_id": "SUBJ-002", "visit_code": "V1_D7", "sdv_verified": true},
+  {"event_type": "VISIT", "event_date": "2026-02-19", "subject_id": "SUBJ-001", "visit_code": "V2_D14", "sdv_verified": false},
+  {"event_type": "WITHDRAW", "event_date": "2026-02-21", "subject_id": "SUBJ-002", "reason": "Relocated"},
+  {"event_type": "VISIT", "event_date": "2026-02-25", "subject_id": "SUBJ-002", "visit_code": "ET", "sdv_verified": true},
+  {"event_type": "PAYMENT_CYCLE", "event_date": "2026-02-28", "cycle": "2026-02"}
+]

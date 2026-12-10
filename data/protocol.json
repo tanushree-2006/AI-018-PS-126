@@ -1,0 +1,48 @@
+{
+  "protocol_id": "PS-126-DEMO",
+  "title": "CardioCare Phase III Multicentre Trial",
+  "trial_cap": 10,
+  "min_age": 18,
+  "max_age": 65,
+  "min_bmi": 18.5,
+  "max_bmi": 35.0,
+  "other_trial_exclusion_days": 90,
+  "rescreen_wait_days": 30,
+  "max_rescreens": 1,
+  "consent_valid_days": 14,
+  "missed_grace_days": 7,
+  "consecutive_missed_ltfu": 2,
+  "et_window_days": 14,
+  "travel_rate_per_km": 10.0,
+  "travel_cap_per_visit": 800.0,
+  "site_oow_payment_ratio": 0.80,
+  "site_holdback_ratio": 0.10,
+  "site_tds_ratio": 0.10,
+  "site_screening_fee": 2500.0,
+  "site_screen_failure_limit_per_site": 5,
+  "query_resolution_days": 15,
+  "query_overdue_deduction": 500.0,
+  "query_withhold_threshold": 20,
+  "query_release_threshold": 10,
+  "subject_fy_flag_threshold": 50000.0,
+  "lab_ranges": {
+    "hb": [11.0, 17.5],
+    "alt": [7.0, 56.0],
+    "creatinine": [0.5, 1.4]
+  },
+  "excluded_conditions": ["severe_renal_disease", "active_malignancy", "pregnancy"],
+  "visit_schedule": [
+    {"visit_code": "V1_D7", "day_offset": 7, "window_minus": 2, "window_plus": 2, "subject_reimbursement": 1500.0, "site_fee": 4000.0, "is_eos": false},
+    {"visit_code": "V2_D14", "day_offset": 14, "window_minus": 2, "window_plus": 2, "subject_reimbursement": 1500.0, "site_fee": 4000.0, "is_eos": false},
+    {"visit_code": "V3_D28", "day_offset": 28, "window_minus": 3, "window_plus": 3, "subject_reimbursement": 2000.0, "site_fee": 5000.0, "is_eos": false},
+    {"visit_code": "V4_D56", "day_offset": 56, "window_minus": 5, "window_plus": 5, "subject_reimbursement": 2000.0, "site_fee": 5000.0, "is_eos": false},
+    {"visit_code": "V5_D84", "day_offset": 84, "window_minus": 7, "window_plus": 7, "subject_reimbursement": 2500.0, "site_fee": 6000.0, "is_eos": false},
+    {"visit_code": "V6_EOS", "day_offset": 168, "window_minus": 14, "window_plus": 21, "subject_reimbursement": 3500.0, "site_fee": 8000.0, "is_eos": true}
+  ],
+  "allocation_sequences": {
+    "F_LT45": ["A", "B", "A", "B", "B", "A", "B", "A"],
+    "F_GE45": ["B", "A", "B", "A", "A", "B", "A", "B"],
+    "M_LT45": ["A", "A", "B", "B", "B", "A", "A", "B"],
+    "M_GE45": ["B", "B", "A", "A", "A", "B", "B", "A"]
+  }
+}
