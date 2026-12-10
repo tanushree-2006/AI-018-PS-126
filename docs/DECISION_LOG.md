@@ -14,3 +14,4 @@
 12. **Query deduction idempotency**: `deduction_applied_cycle` ensures an overdue query (`> 15` days) is deducted ₹500 once rather than repeatedly across monthly cycles.
 13. **Query withholding hysteresis**: Withholds at `>= 20` open queries and only releases when `< 10` open queries (`BR-10`).
 14. **Indian Financial Year (`Apr 1 – Mar 31`)**: Used for the ₹50,000 subject reimbursement tax/reporting flag (`BR-11`).
+15. **Dedicated `queries.py` module**: Isolated query ageing and withholding logic from `payments.py` to keep financial calculations modular and independently testable.
