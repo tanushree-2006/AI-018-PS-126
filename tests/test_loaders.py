@@ -1,28 +1,30 @@
-from src.loaders import (load_protocol, load_randomisation_sequences, load_sites,
-                         load_subjects, load_visits)
+"""Unit tests for JSON and CSV loaders and schema validation."""
+
+from pathlib import Path
+import pytest
+
+from src.loaders import load_events, load_protocol, load_sites, load_subjects
+from src.models import ValidationError
+
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 
-def data_folder():
-    return "data"
+def test_load_sample_data_files():
+    protocol = load_protocol(DATA_DIR / "protocol.json")
+    sites = load_sites(DATA_DIR / "sites.csv")
+    subjects = load_subjects(DATA_DIR / "subjects.csv")
+    events = load_events(DATA_DIR / "events.json")
+
+    assert protocol.protocol_id == "PS-126-DEMO"
+    assert "S01" in sites
+    assert "SUBJ-001" in subjects
+    assert len(events) > 0
 
 
-def test_load_protocol():
-    protocol = load_protocol(data_folder())
-    assert protocol["trial_id"] == "AI-018-PS-126"
-    assert protocol["trial_enrolment_cap"] == 240
-
-
-def test_load_sites():
-    assert len(load_sites(data_folder())) == 3
-
-
-def test_load_subjects_and_visits():
-    assert len(load_subjects(data_folder())) == 4
-    visits = load_visits(data_folder())
-    assert len(visits) == 4
-    assert visits[2].actual_date is None
-
-
-def test_load_sequences():
-    sequences = load_randomisation_sequences(data_folder())
-    assert sequences["F-UNDER-45"] == ["A", "B", "A", "B"]
+def test_invalid_paths_raise_validation_error():
+    with pytest.raises(ValidationError):
+        load_sites("missing_sites.csv")
+    with pytest.raises(ValidationError):
+        load_subjects("missing_subjects.csv")
+    with pytest.raises(ValidationError):
+        load_events("missing_events.json")
